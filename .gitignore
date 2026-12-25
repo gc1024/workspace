@@ -1,0 +1,4 @@
+/projects/
+/dist/
+/.env*
+/compose.override.y*ml

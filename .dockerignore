@@ -1,0 +1,8 @@
+*
+!config/
+!config/zshrc
+!scripts/
+!scripts/*.sh
+!scripts/workspace
+!tests/
+!tests/smoke.sh

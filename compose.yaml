@@ -1,0 +1,43 @@
+name: dev-workspace
+services:
+  workspace:
+    image: registry.cn-hangzhou.aliyuncs.com/georgechen1024/workspace:stable
+    pull_policy: missing
+    init: true
+    restart: unless-stopped
+    command: ["sleep", "infinity"]
+    environment:
+      TZ: Asia/Singapore
+      GIT_USER_NAME: ""
+      GIT_USER_EMAIL: ""
+      GH_TOKEN: "${GH_TOKEN:-}"
+      # HTTP_PROXY: http://host.docker.internal:7890
+      # HTTPS_PROXY: http://host.docker.internal:7890
+      # GOPROXY: https://proxy.golang.org,direct
+      # UV_DEFAULT_INDEX: https://pypi.org/simple
+      # NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+    volumes:
+      - ./projects:/workspace
+      - claude:/root/.claude
+      - codex:/root/.codex
+      - history:/root/.history
+      - tools:/root/.local/share
+      - local-bin:/root/.local/bin
+      - go-bin:/root/go/bin
+      - cache:/root/.cache
+      - modules:/root/go/pkg/mod
+      - npm:/root/.npm
+    # ports:
+    #   - "127.0.0.1:5173:5173"
+    #   - "127.0.0.1:8080:8080"
+
+volumes:
+  claude:
+  codex:
+  history:
+  tools:
+  local-bin:
+  go-bin:
+  cache:
+  modules:
+  npm:

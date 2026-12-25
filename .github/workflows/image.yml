@@ -1,0 +1,30 @@
+name: Verify workspace
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/publish.sh
+
+  build:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Compose and test the image on native hardware
+        run: |
+          docker compose config --quiet
+          docker build --pull --target verified -t workspace:test .
+          docker run --rm -i --network none workspace:test bash -s < tests/smoke.sh

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "${1:-}" in
+    doctor) ;;
+    ''|-h|--help) echo '用法  workspace doctor'; exit 0 ;;
+    *) echo '用法  workspace doctor' >&2; exit 2 ;;
+esac
+
+errors=0
+fail() { printf '[错误] %s\n' "$1"; errors=1; }
+ok() { printf '[正常] %s\n' "$1"; }
+info() { printf '[提示] %s\n' "$1"; }
+
+# Avoid project-specific toolchain downloads and update checks. Print only
+# the version number, never command diagnostics or credential values.
+cd /
+export GOTOOLCHAIN=local npm_config_offline=true GH_NO_UPDATE_NOTIFIER=1
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
+echo '开发工具'
+for tool in zsh git gh go python uv fnm node npm pnpm claude codex; do
+    arg=--version
+    if [[ $tool == go ]]; then arg=version; fi
+    if output=$("$tool" "$arg" 2>/dev/null) && [[ $output =~ [0-9]+\.[0-9]+(\.[0-9]+)? ]]; then
+        ok "$tool ${BASH_REMATCH[0]}"
+    else
+        fail "$tool 无法读取版本"
+    fi
+done
+missing=()
+for tool in tmux fzf tree htop zip file patch rsync ip ss ping lsof nc bwrap; do
+    command -v "$tool" >/dev/null || missing+=("$tool")
+done
+if (( ${#missing[@]} )); then fail "缺少命令 ${missing[*]}"; else ok '终端、文件和网络工具'; fi
+
+claude_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+codex_dir=${CODEX_HOME:-$HOME/.codex}
+echo '全局技能'
+skills=(/opt/workspace/skills/*)
+for dir in "$HOME/.agents/skills" "$claude_dir/skills"; do
+    count=0
+    for skill in "${skills[@]}"; do
+        manifest="$dir/${skill##*/}/SKILL.md"
+        if [[ -s $manifest ]]; then ((count+=1)); else fail "未找到 $manifest"; fi
+    done
+    if (( count == ${#skills[@]} )); then ok "$dir 已就绪，共 $count 个预装技能"; fi
+done
+
+echo '身份与授权（仅检查本地配置，未验证有效性）'
+if [[ -n $(git config --global --get user.name 2>/dev/null) && -n $(git config --global --get user.email 2>/dev/null) ]]; then
+    ok 'Git 全局提交身份已配置'
+else
+    info '请按需设置 GIT_USER_NAME 和 GIT_USER_EMAIL'
+fi
+if [[ -n ${GH_TOKEN:-} ]]; then ok '已提供 GH_TOKEN'; else info '未提供 GH_TOKEN'; fi
+if [[ -s $claude_dir/.credentials.json || -n ${CLAUDE_CODE_OAUTH_TOKEN:-} || -n ${ANTHROPIC_API_KEY:-} || -n ${ANTHROPIC_AUTH_TOKEN:-} ]]; then
+    ok '检测到 Claude Code 凭据文件或环境变量'
+else
+    info '未检测到常用 Claude Code 凭据，可运行 claude auth login'
+fi
+if [[ -s $codex_dir/auth.json || -n ${OPENAI_API_KEY:-} || -n ${CODEX_API_KEY:-} ]]; then
+    ok '检测到 Codex 凭据文件或环境变量'
+else
+    info '未检测到常用 Codex 凭据，可运行 codex login --device-auth'
+fi
+
+echo '独立挂载点'
+for dir in /workspace "$claude_dir" "$codex_dir" "$HOME"/{.history,.local/share,.local/bin,go/bin,go/pkg/mod,.cache,.npm}; do
+    if mountpoint -q "$dir"; then ok "$dir"; else info "$dir 未独立挂载"; fi
+done
+exit "$errors"
