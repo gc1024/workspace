@@ -54,7 +54,7 @@ check_publish() {
                 echo "buildx create --name $builder --driver docker-container"
             fi
         fi
-        echo "buildx build --builder $builder --platform linux/amd64,linux/arm64 --target verified --no-cache-filter verified $tags --push -"
+        echo "buildx build --builder $builder --platform linux/amd64,linux/arm64 --target verified --no-cache-filter verified $tags --provenance=false --sbom=false --output type=registry,oci-mediatypes=false -"
     } > "$fixture/expected"
     : > "$fixture/calls"
     ./scripts/publish.sh
@@ -78,7 +78,7 @@ check_proxy() {
     [[ $status == "${FAIL_BUILD:-0}" ]]
     cat > "$fixture/expected" <<EOF
 buildx create --name workspace-publish-proxy --driver docker-container --driver-opt env.HTTP_PROXY=$container_proxy --driver-opt env.HTTPS_PROXY=$container_proxy
-buildx build --builder workspace-publish-proxy --platform linux/amd64,linux/arm64 --target verified --no-cache-filter verified --build-arg HTTP_PROXY=$container_proxy --build-arg HTTPS_PROXY=$container_proxy --build-arg NO_PROXY=$bypass -t $image:$first --push -
+buildx build --builder workspace-publish-proxy --platform linux/amd64,linux/arm64 --target verified --no-cache-filter verified --build-arg HTTP_PROXY=$container_proxy --build-arg HTTPS_PROXY=$container_proxy --build-arg NO_PROXY=$bypass -t $image:$first --provenance=false --sbom=false --output type=registry,oci-mediatypes=false -
 buildx rm --keep-state workspace-publish-proxy
 EOF
     diff -u "$fixture/expected" "$fixture/calls"

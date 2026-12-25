@@ -117,6 +117,8 @@ docker login registry.cn-hangzhou.aliyuncs.com
 
 [发布脚本](scripts/publish.sh) 从 `origin` 拉取分支和标签，通过 Buildx 同时构建 `linux/amd64` 和 `linux/arm64`，两个架构都通过离线冒烟测试后再推送到 `registry.cn-hangzhou.aliyuncs.com/georgechen1024/workspace:<版本>`。成功后终端会输出可直接填入 Compose 的完整镜像名。
 
+发布脚本默认使用 Docker 格式的多架构清单，仅推送 AMD64 和 ARM64 两个镜像。脚本已关闭构建来源证明（provenance）和软件物料清单（SBOM），无需额外设置环境变量。
+
 | 构建时的 Git 状态 | 镜像版本示例 |
 | --- | --- |
 | 当前分支为 `main`，且最新标签指向待构建提交 | `v1.2.0` |

@@ -117,9 +117,11 @@ elif [[ -z ${BUILDX_BUILDER:-} ]] && ! docker buildx inspect "$builder" >/dev/nu
 fi
 
 printf '构建 %s\n分支 %s，提交 %s（不包含未提交的修改）\n' "$image" "${branch:-HEAD}" "$commit"
-# The registry exporter runs only after both platforms pass the verified stage.
+# ACR rejects the empty OCI config used by attestation manifests. Publish a
+# Docker manifest list containing just the two verified platform images.
 git archive --format=tar "$commit" | docker buildx build --builder "$builder" \
-    "${build_args[@]}" "${tags[@]}" --push -
+    "${build_args[@]}" "${tags[@]}" --provenance=false --sbom=false \
+    --output type=registry,oci-mediatypes=false -
 printf '已推送 %s\n' "$image"
 if [[ $release == true && $version != stable ]]; then
     printf '已更新 %s:stable\n' "$repository"
