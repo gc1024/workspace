@@ -69,20 +69,30 @@ check_publish "$first"
 check_proxy() {
     local input=$1 host_proxy=$2 container_proxy=$3 status=0
     : > "$fixture/calls"
-    EXPECT_PROXY="$host_proxy" ./scripts/publish.sh --proxy "$input" || status=$?
+    local bypass=localhost,127.0.0.1,::1
+    shift 3
+    if [[ ${1:-} == --apt-direct ]]; then
+        bypass+=,archive.ubuntu.com,security.ubuntu.com,ports.ubuntu.com
+    fi
+    EXPECT_PROXY="$host_proxy" ./scripts/publish.sh --proxy "$input" "$@" || status=$?
     [[ $status == "${FAIL_BUILD:-0}" ]]
     cat > "$fixture/expected" <<EOF
 buildx create --name workspace-publish-proxy --driver docker-container --driver-opt env.HTTP_PROXY=$container_proxy --driver-opt env.HTTPS_PROXY=$container_proxy
-buildx build --builder workspace-publish-proxy --platform linux/amd64,linux/arm64 --target verified --no-cache-filter verified --build-arg HTTP_PROXY=$container_proxy --build-arg HTTPS_PROXY=$container_proxy --build-arg NO_PROXY=localhost,127.0.0.1,::1 -t $image:$first --push -
+buildx build --builder workspace-publish-proxy --platform linux/amd64,linux/arm64 --target verified --no-cache-filter verified --build-arg HTTP_PROXY=$container_proxy --build-arg HTTPS_PROXY=$container_proxy --build-arg NO_PROXY=$bypass -t $image:$first --push -
 buildx rm --keep-state workspace-publish-proxy
 EOF
     diff -u "$fixture/expected" "$fixture/calls"
     git archive HEAD | cmp - "$fixture/context.tar"
 }
 check_proxy localhost:8123 http://localhost:8123 http://host.docker.internal:8123
+check_proxy localhost:8123 http://localhost:8123 http://host.docker.internal:8123 --apt-direct
 check_proxy https://proxy.example:8443 https://proxy.example:8443 https://proxy.example:8443
 FAIL_BUILD=7 check_proxy http://127.0.0.1:3128 http://127.0.0.1:3128 http://host.docker.internal:3128
 : > "$fixture/calls"
+if ./scripts/publish.sh --apt-direct 2>/dev/null; then
+    echo 'Expected --apt-direct without --proxy to be rejected' >&2
+    exit 1
+fi
 for invalid in '' proxy.example:0 proxy.example:65536 socks5://proxy.example:1080 user:pass@proxy.example:8080; do
     if ./scripts/publish.sh --proxy "$invalid" 2>/dev/null; then
         echo 'Expected invalid proxy to be rejected' >&2

@@ -105,6 +105,14 @@ docker login registry.cn-hangzhou.aliyuncs.com
 - 代理模式使用独立构建器 `workspace-publish-proxy`，成功或失败后都会移除它并保留构建缓存。请勿同时指定 `BUILDX_BUILDER`。若进程被强制结束且构建器残留，确认没有正在进行的发布后执行 `docker buildx rm --keep-state workspace-publish-proxy`。
 - 脚本不会把代理地址写入项目配置或镜像运行环境。不传 `--proxy` 时沿用原有构建器和系统网络设置。
 
+如果 APT 报 `Could not connect to host.docker.internal`，先确认 Mac 上的代理仍在运行，且 Docker Desktop 能访问该端口。如果网络允许直接访问 Ubuntu 官方源，可仅让这三个软件源直连，保留 Docker Hub、GitHub 和其他下载的代理。
+
+```sh
+./scripts/publish.sh --proxy localhost:端口号 --apt-direct
+```
+
+`--apt-direct` 只在构建步骤中绕过 `archive.ubuntu.com`、`security.ubuntu.com` 和 `ports.ubuntu.com`。默认不会绕过代理。APT 索引和下载包按架构存放在 BuildKit 缓存中，重试时可复用，缓存不会打进镜像。
+
 ### 发布版本
 
 [发布脚本](scripts/publish.sh) 从 `origin` 拉取分支和标签，通过 Buildx 同时构建 `linux/amd64` 和 `linux/arm64`，两个架构都通过离线冒烟测试后再推送到 `registry.cn-hangzhou.aliyuncs.com/georgechen1024/workspace:<版本>`。成功后终端会输出可直接填入 Compose 的完整镜像名。

@@ -7,12 +7,18 @@ ENV HOME=/root LANG=C.UTF-8 SHELL=/bin/zsh \
     DISABLE_AUTOUPDATER=1 \
     PATH=/root/.local/bin:/root/go/bin:/usr/local/go/bin:/opt/python/bin:/opt/node/bin:${PATH}
 
-# Ubuntu's minimal image normally excludes documentation, including fzf's Zsh bindings.
-RUN echo 'path-include=/usr/share/doc/fzf/examples/*.zsh' > /etc/dpkg/dpkg.cfg.d/zz-fzf \
-    && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+# Keep partial downloads between builds, with separate locks for each architecture.
+ARG TARGETARCH
+RUN --mount=type=cache,id=noble-lists-${TARGETARCH},target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,id=noble-archives-${TARGETARCH},target=/var/cache/apt/archives,sharing=locked \
+    echo 'path-include=/usr/share/doc/fzf/examples/*.zsh' > /etc/dpkg/dpkg.cfg.d/zz-fzf \
+    && mv /etc/apt/apt.conf.d/docker-clean /tmp/docker-clean \
+    && printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Pipeline-Depth "0";' > /etc/apt/apt.conf.d/99workspace-build \
+    && apt-get --error-on=any update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates curl git openssh-client zsh unzip xz-utils less jq ripgrep vim-tiny make procps tzdata \
         tmux fzf tree htop zip file patch rsync iproute2 iputils-ping lsof netcat-openbsd bubblewrap \
-    && rm -rf /var/lib/apt/lists/* \
+    && rm /etc/apt/apt.conf.d/99workspace-build \
+    && mv /tmp/docker-clean /etc/apt/apt.conf.d/docker-clean \
     && usermod -s /bin/zsh root \
     && git config --system credential.https://github.com.helper '!gh auth git-credential'
 

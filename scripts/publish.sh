@@ -5,18 +5,32 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 repository=registry.cn-hangzhou.aliyuncs.com/georgechen1024/workspace
 
 usage() {
-    echo "用法  $0 [--proxy 主机:端口]  （可带 http:// 或 https:// 前缀）"
+    echo "用法  $0 [--proxy 主机:端口 [--apt-direct]]"
+    echo "      --apt-direct  仅 Ubuntu 软件源绕过代理"
 }
 
+proxy_input=
 proxy=
-if (( $# )); then
+apt_direct=false
+while (( $# )); do
     case "$1" in
         -h|--help) usage; exit 0 ;;
-        --proxy) [[ $# == 2 ]] || { usage >&2; exit 2; } ;;
+        --apt-direct) apt_direct=true ;;
+        --proxy)
+            [[ -z $proxy_input && -n ${2:-} ]] || { usage >&2; exit 2; }
+            proxy_input=$2
+            shift ;;
         *) usage >&2; exit 2 ;;
     esac
+    shift
+done
+if [[ $apt_direct == true && -z $proxy_input ]]; then
+    usage >&2
+    exit 2
+fi
+if [[ -n $proxy_input ]]; then
     pattern='^(https?://)?([a-zA-Z0-9._-]+|\[[a-fA-F0-9:]+\]):([0-9]{1,5})/?$'
-    if [[ ! $2 =~ $pattern ]] || (( 10#${BASH_REMATCH[3]} < 1 || 10#${BASH_REMATCH[3]} > 65535 )); then
+    if [[ ! $proxy_input =~ $pattern ]] || (( 10#${BASH_REMATCH[3]} < 1 || 10#${BASH_REMATCH[3]} > 65535 )); then
         echo '请提供 HTTP 或 Mixed 代理的主机和有效端口，不要包含账号、密码或路径。' >&2
         exit 2
     fi
@@ -86,12 +100,18 @@ builder=${BUILDX_BUILDER:-workspace-publish}
 build_args=(--platform 'linux/amd64,linux/arm64' --target verified --no-cache-filter verified)
 if [[ -n $proxy ]]; then
     builder=workspace-publish-proxy
+    build_no_proxy=$NO_PROXY
+    if [[ $apt_direct == true ]]; then
+        # BuildKit also supplies lowercase no_proxy to APT inside RUN.
+        build_no_proxy+=,archive.ubuntu.com,security.ubuntu.com,ports.ubuntu.com
+        echo 'Ubuntu 软件源直连，其他构建下载仍使用代理。'
+    fi
     # Driver env covers registry requests. Proxy build args cover RUN commands.
     docker buildx create --name "$builder" --driver docker-container \
         --driver-opt "env.HTTP_PROXY=$proxy" --driver-opt "env.HTTPS_PROXY=$proxy" >/dev/null
     trap 'docker buildx rm --keep-state "$builder" >/dev/null || echo "请手动清理构建器 $builder" >&2' EXIT
     build_args+=(--build-arg "HTTP_PROXY=$proxy" --build-arg "HTTPS_PROXY=$proxy"
-        --build-arg "NO_PROXY=$NO_PROXY")
+        --build-arg "NO_PROXY=$build_no_proxy")
 elif [[ -z ${BUILDX_BUILDER:-} ]] && ! docker buildx inspect "$builder" >/dev/null 2>&1; then
     docker buildx create --name "$builder" --driver docker-container >/dev/null
 fi
