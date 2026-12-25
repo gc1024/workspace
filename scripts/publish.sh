@@ -3,6 +3,42 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 repository=registry.cn-hangzhou.aliyuncs.com/georgechen1024/workspace
+
+usage() {
+    echo "用法  $0 [--proxy 主机:端口]  （可带 http:// 或 https:// 前缀）"
+}
+
+proxy=
+if (( $# )); then
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --proxy) [[ $# == 2 ]] || { usage >&2; exit 2; } ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    pattern='^(https?://)?([a-zA-Z0-9._-]+|\[[a-fA-F0-9:]+\]):([0-9]{1,5})/?$'
+    if [[ ! $2 =~ $pattern ]] || (( 10#${BASH_REMATCH[3]} < 1 || 10#${BASH_REMATCH[3]} > 65535 )); then
+        echo '请提供 HTTP 或 Mixed 代理的主机和有效端口，不要包含账号、密码或路径。' >&2
+        exit 2
+    fi
+    if [[ -n ${BUILDX_BUILDER:-} ]]; then
+        echo '代理模式需要独立的构建器，请先取消 BUILDX_BUILDER 设置。' >&2
+        exit 2
+    fi
+    scheme=${BASH_REMATCH[1]:-http://}
+    host=${BASH_REMATCH[2]}
+    port=${BASH_REMATCH[3]}
+    # The Docker Desktop host and the BuildKit container have different loopbacks.
+    case "$host" in
+        localhost|127.*|'[::1]') proxy="${scheme}host.docker.internal:$port" ;;
+        host.docker.internal) proxy="$scheme$host:$port"; host=localhost ;;
+        *) proxy="$scheme$host:$port" ;;
+    esac
+    export HTTPS_PROXY="$scheme$host:$port" HTTP_PROXY="$scheme$host:$port"
+    export https_proxy="$HTTPS_PROXY" http_proxy="$HTTP_PROXY"
+    export NO_PROXY=localhost,127.0.0.1,::1
+    export no_proxy="$NO_PROXY"
+fi
+
 branch=$(git symbolic-ref --quiet --short HEAD || true)
 commit=$(git rev-parse --verify HEAD)
 
@@ -47,15 +83,23 @@ fi
 
 # Keep the user's selected builder intact. A custom builder may span native nodes.
 builder=${BUILDX_BUILDER:-workspace-publish}
-if [[ -z ${BUILDX_BUILDER:-} ]] && ! docker buildx inspect "$builder" >/dev/null 2>&1; then
+build_args=(--platform 'linux/amd64,linux/arm64' --target verified --no-cache-filter verified)
+if [[ -n $proxy ]]; then
+    builder=workspace-publish-proxy
+    # Driver env covers registry requests. Proxy build args cover RUN commands.
+    docker buildx create --name "$builder" --driver docker-container \
+        --driver-opt "env.HTTP_PROXY=$proxy" --driver-opt "env.HTTPS_PROXY=$proxy" >/dev/null
+    trap 'docker buildx rm --keep-state "$builder" >/dev/null || echo "请手动清理构建器 $builder" >&2' EXIT
+    build_args+=(--build-arg "HTTP_PROXY=$proxy" --build-arg "HTTPS_PROXY=$proxy"
+        --build-arg "NO_PROXY=$NO_PROXY")
+elif [[ -z ${BUILDX_BUILDER:-} ]] && ! docker buildx inspect "$builder" >/dev/null 2>&1; then
     docker buildx create --name "$builder" --driver docker-container >/dev/null
 fi
 
 printf '构建 %s\n分支 %s，提交 %s（不包含未提交的修改）\n' "$image" "${branch:-HEAD}" "$commit"
 # The registry exporter runs only after both platforms pass the verified stage.
 git archive --format=tar "$commit" | docker buildx build --builder "$builder" \
-    --platform linux/amd64,linux/arm64 --target verified --no-cache-filter verified \
-    "${tags[@]}" --push -
+    "${build_args[@]}" "${tags[@]}" --push -
 printf '已推送 %s\n' "$image"
 if [[ $release == true && $version != stable ]]; then
     printf '已更新 %s:stable\n' "$repository"

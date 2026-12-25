@@ -15,9 +15,14 @@ cat > "$fixture/docker" <<'DOCKER'
 #!/usr/bin/env bash
 set -eu
 echo "$*" >> "$fixture/calls"
+if [[ -n ${EXPECT_PROXY:-} ]]; then
+    [[ $HTTP_PROXY == "$EXPECT_PROXY" && $HTTPS_PROXY == "$EXPECT_PROXY" ]]
+    [[ $http_proxy == "$EXPECT_PROXY" && $https_proxy == "$EXPECT_PROXY" ]]
+fi
 case "$1 $2" in
     'buildx inspect') [[ -f $fixture/builder ]] ;;
     'buildx create') touch "$fixture/builder" ;;
+    'buildx rm') [[ $* == 'buildx rm --keep-state workspace-publish-proxy' ]] ;;
     'buildx build')
         cat > "$fixture/context.tar"
         exit "${FAIL_BUILD:-0}"
@@ -58,6 +63,33 @@ check_publish() {
 }
 
 first=$(git rev-parse --short HEAD)
+check_publish "$first"
+
+# The host uses its own loopback. Both BuildKit and RUN need the container address.
+check_proxy() {
+    local input=$1 host_proxy=$2 container_proxy=$3 status=0
+    : > "$fixture/calls"
+    EXPECT_PROXY="$host_proxy" ./scripts/publish.sh --proxy "$input" || status=$?
+    [[ $status == "${FAIL_BUILD:-0}" ]]
+    cat > "$fixture/expected" <<EOF
+buildx create --name workspace-publish-proxy --driver docker-container --driver-opt env.HTTP_PROXY=$container_proxy --driver-opt env.HTTPS_PROXY=$container_proxy
+buildx build --builder workspace-publish-proxy --platform linux/amd64,linux/arm64 --target verified --no-cache-filter verified --build-arg HTTP_PROXY=$container_proxy --build-arg HTTPS_PROXY=$container_proxy --build-arg NO_PROXY=localhost,127.0.0.1,::1 -t $image:$first --push -
+buildx rm --keep-state workspace-publish-proxy
+EOF
+    diff -u "$fixture/expected" "$fixture/calls"
+    git archive HEAD | cmp - "$fixture/context.tar"
+}
+check_proxy localhost:8123 http://localhost:8123 http://host.docker.internal:8123
+check_proxy https://proxy.example:8443 https://proxy.example:8443 https://proxy.example:8443
+FAIL_BUILD=7 check_proxy http://127.0.0.1:3128 http://127.0.0.1:3128 http://host.docker.internal:3128
+: > "$fixture/calls"
+for invalid in '' proxy.example:0 proxy.example:65536 socks5://proxy.example:1080 user:pass@proxy.example:8080; do
+    if ./scripts/publish.sh --proxy "$invalid" 2>/dev/null; then
+        echo 'Expected invalid proxy to be rejected' >&2
+        exit 1
+    fi
+done
+[[ ! -s $fixture/calls ]]
 check_publish "$first"
 git -C "$source_repo" tag v1.0.0
 check_publish v1.0.0 release

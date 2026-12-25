@@ -92,6 +92,21 @@ docker login registry.cn-hangzhou.aliyuncs.com
 ./scripts/publish.sh
 ```
 
+### 仅本次构建使用代理
+
+如果 VPN 客户端提供 HTTP 或 Mixed 端口，在命令行传入一个代理地址。例如将下面的 `端口号` 替换成客户端显示的数字。
+
+```sh
+./scripts/publish.sh --proxy localhost:端口号
+```
+
+- 默认按 HTTP 代理处理，也接受 `http://主机:端口` 或 `https://主机:端口`。不支持纯 SOCKS5 端口或含用户名密码的地址。
+- Mac 上的 Git 和 Buildx 客户端使用宿主机地址。对于本机回环地址，脚本会给 BuildKit 和 Dockerfile 的下载步骤改用 `host.docker.internal`。请确保 Docker Desktop 能访问该端口。首次拉取 BuildKit 自身的镜像由 Docker 引擎负责，若卡在 `booting buildkit`，请检查 Docker Desktop 的代理设置。
+- 代理模式使用独立构建器 `workspace-publish-proxy`，成功或失败后都会移除它并保留构建缓存。请勿同时指定 `BUILDX_BUILDER`。若进程被强制结束且构建器残留，确认没有正在进行的发布后执行 `docker buildx rm --keep-state workspace-publish-proxy`。
+- 脚本不会把代理地址写入项目配置或镜像运行环境。不传 `--proxy` 时沿用原有构建器和系统网络设置。
+
+### 发布版本
+
 [发布脚本](scripts/publish.sh) 从 `origin` 拉取分支和标签，通过 Buildx 同时构建 `linux/amd64` 和 `linux/arm64`，两个架构都通过离线冒烟测试后再推送到 `registry.cn-hangzhou.aliyuncs.com/georgechen1024/workspace:<版本>`。成功后终端会输出可直接填入 Compose 的完整镜像名。
 
 | 构建时的 Git 状态 | 镜像版本示例 |
